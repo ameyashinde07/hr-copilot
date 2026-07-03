@@ -1,6 +1,6 @@
 import type OpenAI from 'openai';
 import { extractCitations, stripUnknownMarkers } from './citations';
-import { CHAT_MODEL, llm } from './llm';
+import { CHAT_MODEL, llm, parseFailedToolCalls } from './llm';
 import { executeTool, toolDefinitions, toolLabels, type ToolContext } from './tools';
 import type { Citation, SseEvent } from './types';
 
@@ -45,35 +45,41 @@ export async function* runAgent(
 
   for (let round = 0; round <= MAX_TOOL_ROUNDS; round += 1) {
     const lastRound = round === MAX_TOOL_ROUNDS;
-    const stream = await llm().chat.completions.create({
-      model: CHAT_MODEL,
-      messages,
-      temperature: 0.2,
-      max_tokens: 1024,
-      stream: true,
-      tools: lastRound ? undefined : toolDefinitions,
-    });
-
     const pending = new Map<number, PendingToolCall>();
     let roundContent = '';
 
-    for await (const part of stream) {
-      const delta = part.choices[0]?.delta;
-      if (!delta) continue;
+    try {
+      const stream = await llm().chat.completions.create({
+        model: CHAT_MODEL,
+        messages,
+        temperature: 0.2,
+        max_tokens: 1024,
+        stream: true,
+        tools: lastRound ? undefined : toolDefinitions,
+      });
 
-      if (delta.content) {
-        roundContent += delta.content;
-        answer += delta.content;
-        yield { type: 'token', value: delta.content };
-      }
+      for await (const part of stream) {
+        const delta = part.choices[0]?.delta;
+        if (!delta) continue;
 
-      for (const toolDelta of delta.tool_calls ?? []) {
-        const slot = pending.get(toolDelta.index) ?? { id: '', name: '', arguments: '' };
-        if (toolDelta.id) slot.id = toolDelta.id;
-        if (toolDelta.function?.name) slot.name = toolDelta.function.name;
-        if (toolDelta.function?.arguments) slot.arguments += toolDelta.function.arguments;
-        pending.set(toolDelta.index, slot);
+        if (delta.content) {
+          roundContent += delta.content;
+          answer += delta.content;
+          yield { type: 'token', value: delta.content };
+        }
+
+        for (const toolDelta of delta.tool_calls ?? []) {
+          const slot = pending.get(toolDelta.index) ?? { id: '', name: '', arguments: '' };
+          if (toolDelta.id) slot.id = toolDelta.id;
+          if (toolDelta.function?.name) slot.name = toolDelta.function.name;
+          if (toolDelta.function?.arguments) slot.arguments += toolDelta.function.arguments;
+          pending.set(toolDelta.index, slot);
+        }
       }
+    } catch (error) {
+      const recovered = parseFailedToolCalls(error);
+      if (!recovered) throw error;
+      recovered.forEach((call, index) => pending.set(index, call));
     }
 
     if (pending.size === 0) {
