@@ -92,7 +92,11 @@ export async function POST(request: NextRequest) {
         send({ type: 'done', messageId: rows[0].id as number });
       } catch (error) {
         console.error('chat request failed', error);
-        send({ type: 'error', message: 'Something went wrong. Please try again.' });
+        const message =
+          (error as { status?: number }).status === 429
+            ? 'The assistant is at capacity right now — please try again in a few minutes.'
+            : 'Something went wrong. Please try again.';
+        send({ type: 'error', message });
       } finally {
         controller.close();
       }

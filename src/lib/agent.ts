@@ -6,6 +6,13 @@ import type { Citation, SseEvent } from './types';
 
 const MAX_TOOL_ROUNDS = 4;
 
+/**
+ * The fallback model has a separate rate-limit budget on Groq, so a burst of
+ * traffic that exhausts the primary model's quota degrades answer quality
+ * instead of taking the assistant down.
+ */
+const FALLBACK_MODEL = process.env.GROQ_FALLBACK_MODEL ?? 'llama-3.1-8b-instant';
+
 export const SYSTEM_PROMPT = `You are HR Copilot, the internal HR assistant of Helios Mobility GmbH, an automotive technology company based in Rheinland-Pfalz, Germany.
 
 Rules:
@@ -42,6 +49,7 @@ export async function* runAgent(
   const messages: Message[] = [{ role: 'system', content: SYSTEM_PROMPT }, ...history];
   const toolsUsed: string[] = [];
   let answer = '';
+  let model = CHAT_MODEL;
 
   for (let round = 0; round <= MAX_TOOL_ROUNDS; round += 1) {
     const lastRound = round === MAX_TOOL_ROUNDS;
@@ -50,7 +58,7 @@ export async function* runAgent(
 
     try {
       const stream = await llm().chat.completions.create({
-        model: CHAT_MODEL,
+        model,
         messages,
         temperature: 0.2,
         max_tokens: 1024,
@@ -77,6 +85,12 @@ export async function* runAgent(
         }
       }
     } catch (error) {
+      if ((error as { status?: number }).status === 429 && model !== FALLBACK_MODEL) {
+        console.warn(`${model} is rate limited, retrying round with ${FALLBACK_MODEL}`);
+        model = FALLBACK_MODEL;
+        round -= 1;
+        continue;
+      }
       const recovered = parseFailedToolCalls(error);
       if (!recovered) throw error;
       recovered.forEach((call, index) => pending.set(index, call));
