@@ -22,6 +22,31 @@ import type { ToolContext } from '../src/lib/tools';
 
 const PASS_THRESHOLD = Number(process.env.EVAL_PASS_THRESHOLD ?? 0.8);
 const JUDGE_MODEL = process.env.JUDGE_MODEL ?? CHAT_MODEL;
+const CASE_DELAY_MS = 2_000;
+const MAX_RATE_LIMIT_RETRIES = 3;
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Free-tier LLM quotas make 429s a normal part of long eval runs. Retry with
+ * the provider's suggested wait (capped) instead of failing the whole run.
+ */
+async function withRateLimitRetry<T>(label: string, run: () => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await run();
+    } catch (error) {
+      const status = (error as { status?: number }).status;
+      if (status !== 429 || attempt >= MAX_RATE_LIMIT_RETRIES) throw error;
+      const retryAfter = Number(
+        (error as { headers?: Record<string, string> }).headers?.['retry-after'] ?? 30,
+      );
+      const waitMs = Math.min(Math.max(retryAfter, 5), 360) * 1000;
+      console.log(`  rate limited on ${label}, waiting ${Math.round(waitMs / 1000)}s (attempt ${attempt + 1})`);
+      await sleep(waitMs);
+    }
+  }
+}
 
 interface GoldenCase {
   id: string;
@@ -88,11 +113,15 @@ async function runCase(testCase: GoldenCase) {
   };
 
   const started = Date.now();
-  const agent = runAgent([{ role: 'user', content: testCase.question }], context);
-  let result = await agent.next();
-  while (!result.done) {
-    result = await agent.next();
-  }
+  const result = await withRateLimitRetry(testCase.id, async () => {
+    context.retrieved = [];
+    const agent = runAgent([{ role: 'user', content: testCase.question }], context);
+    let step = await agent.next();
+    while (!step.done) {
+      step = await agent.next();
+    }
+    return step;
+  });
   const latency = Date.now() - started;
 
   const retrievedContext = context.retrieved
@@ -100,11 +129,8 @@ async function runCase(testCase: GoldenCase) {
     .join('\n\n')
     .slice(0, 12_000);
 
-  const verdict = await judge(
-    testCase.question,
-    testCase.expected,
-    result.value.answer,
-    retrievedContext,
+  const verdict = await withRateLimitRetry(`${testCase.id} (judge)`, () =>
+    judge(testCase.question, testCase.expected, result.value.answer, retrievedContext),
   );
   const passed =
     verdict.faithfulness >= 4 && verdict.relevance >= 4 && verdict.correctness >= 4;
@@ -157,6 +183,7 @@ async function main() {
         values (${runId}, ${testCase.question}, ${testCase.expected}, '(pipeline error)', false, ${String(error)})
       `;
     }
+    await sleep(CASE_DELAY_MS);
   }
 
   const total = dataset.cases.length;
