@@ -1,0 +1,28 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light;
+}
+
+body {
+  @apply bg-white text-ink antialiased;
+}
+
+::selection {
+  background: #e82127;
+  color: #fff;
+}
+
+.btn-primary {
+  @apply inline-flex items-center justify-center rounded bg-ink px-6 py-2.5 text-sm font-medium uppercase tracking-widest text-white transition hover:bg-black disabled:opacity-40;
+}
+
+.btn-secondary {
+  @apply inline-flex items-center justify-center rounded border border-ink/20 bg-white/70 px-6 py-2.5 text-sm font-medium uppercase tracking-widest text-ink backdrop-blur transition hover:border-ink;
+}
+
+.prose-answer p + p {
+  margin-top: 0.5rem;
+}
