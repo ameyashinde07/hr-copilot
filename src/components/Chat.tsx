@@ -186,7 +186,12 @@ export function Chat({ employees }: { employees: Employee[] }) {
                   {message.status}…
                 </p>
               )}
-              <div className="prose-answer whitespace-pre-wrap">{message.content}</div>
+              <div className="prose-answer whitespace-pre-wrap">
+                {message.role === 'assistant'
+                  ? // Citation markers are rendered as source chips below, not inline.
+                    message.content.replace(/\s?\[[a-z0-9-]+\]/g, '')
+                  : message.content}
+              </div>
 
               {message.citations && message.citations.length > 0 && (
                 <div className="mt-2 flex flex-wrap gap-1.5 border-t border-ink/10 pt-2">
