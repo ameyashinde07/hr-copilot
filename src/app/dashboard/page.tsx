@@ -32,7 +32,7 @@ async function loadStats() {
     from messages m
     cross join lateral jsonb_array_elements(m.citations) as citation
     join documents d on d.slug = citation->>'slug'
-    where m.citations is not null
+    where jsonb_typeof(m.citations) = 'array'
     group by d.title
     order by citations desc
     limit 6

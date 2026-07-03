@@ -84,7 +84,7 @@ export async function POST(request: NextRequest) {
           insert into messages (conversation_id, role, content, citations, tools_used, latency_ms)
           values (
             ${conversationId}, 'assistant', ${answer},
-            ${JSON.stringify(citations)}, ${JSON.stringify(toolsUsed)},
+            ${sql.json(citations as never)}, ${sql.json(toolsUsed)},
             ${Date.now() - started}
           )
           returning id

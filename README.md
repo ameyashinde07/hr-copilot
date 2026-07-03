@@ -4,7 +4,7 @@
 
 **AI-powered HR assistant** for the (fictional) automotive company Helios Mobility GmbH: employees ask HR questions in English or German and get instant, **cited** answers grounded in company policy — with agentic tool calls for personal data (leave balances, holidays) and automatic escalation to human HR when a question needs one.
 
-**Live demo:** https://hr-copilot.vercel.app *(first request may take a few seconds — free-tier cold start)*
+**Live demo:** https://hr-copilot-ameya.vercel.app *(first request may take a few seconds — free-tier cold start)*
 
 ![HR Copilot](docs/screenshot-chat.png)
 
