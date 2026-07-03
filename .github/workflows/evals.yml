@@ -1,0 +1,26 @@
+name: Evals
+
+# Quality gate: runs the golden dataset through the full RAG pipeline and
+# grades answers with an LLM judge. Triggered manually (or on demand before
+# releases) because it needs live database and LLM credentials.
+on:
+  workflow_dispatch:
+
+jobs:
+  evaluate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Run LLM-as-judge evaluation
+        run: npm run eval
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          EMBEDDINGS_URL: ${{ secrets.EMBEDDINGS_URL }}
+          EMBEDDINGS_API_KEY: ${{ secrets.EMBEDDINGS_API_KEY }}
+          EVAL_PASS_THRESHOLD: '0.8'
